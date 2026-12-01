@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "oversized-h1",
+        "value": "*",
+        "files": [
+          "docs/exam_diagrams/exam_answer.html"
+        ],
+        "createdAt": "2026-12-01T16:08:48.242Z",
+        "reason": "Claude: print-only A4 exam sheet; h1 is the paper title at 16pt, not a screen hero headline"
+      }
+    ]
+  }
+}
