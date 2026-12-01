@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Exam Answer: Semester Project</title>
+<style>
+@page { size: A4; margin: 13mm 14mm; }
+body { font-family: "Times New Roman", Georgia, serif; font-size: 11pt; line-height: 1.36; color:#111; margin:0; }
+h1 { font-size: 16pt; text-align:center; margin:0 0 2px; }
+.sub { text-align:center; font-size:10pt; color:#444; margin-bottom:10px; }
+.q { border:1.5px solid #222; padding:6px 10px; font-weight:bold; margin-bottom:10px; }
+h2 { font-size: 12.5pt; margin:12px 0 4px; border-bottom:1px solid #999; padding-bottom:1px; }
+p { margin:3px 0; }
+ul { margin:3px 0 3px 18px; padding:0; } li { margin:1px 0; }
+.eq { text-align:center; font-family: "Cambria Math", "Times New Roman", serif; font-size:12pt; margin:4px 0; }
+.fig { text-align:center; margin:8px 0; break-inside:avoid; }
+.fig img { border:1px solid #ccc; }
+.cap { font-size:9.5pt; color:#333; margin-top:2px; }
+table { border-collapse:collapse; margin:5px auto; font-size:10.5pt; }
+th,td { border:1px solid #555; padding:3px 8px; text-align:center; }
+th { background:#eee; }
+.box { border:1.5px solid #222; padding:6px 10px; margin:8px 0; background:#f7f7f7; break-inside:avoid; }
+.key { background:#fff4cc; padding:0 2px; }
+.tips { font-size:10pt; border-top:2px solid #222; margin-top:12px; padding-top:6px; break-inside:avoid; }
+.pb { break-before: page; }
+</style></head><body>
+
+<h1>Vision-Measured Queue Tails for Storage-Aware Adaptive Traffic Signal Control</h1>
+<div class="sub">Model answer for the 5-mark question "Explain your semester project"</div>
+<div class="q">Q. Explain your semester project: problem, data, method, evaluation, results and limitations. (5 marks)</div>
+
+<h2>1. Problem statement and motivation</h2>
+<p>Adaptive traffic signals use a camera to <b>count vehicles</b> on each road and give longer green to busier roads
+(base paper: Raza et al., 2025, IEEE Access). A count does not tell <b>where the queue ends</b>: 10 cars on a 60 m road
+almost fill it, but 10 cars on a 150 m road do not. When a queue reaches the end of its road it blocks the junction behind
+(<b>spillback</b>). <span class="key">Aim: measure the queue-tail position from a single camera and test whether using it
+improves signal control.</span> Application: smart-city traffic signals using existing CCTV cameras.</p>
+
+<h2>2. Data</h2>
+<ul>
+<li><b>Video:</b> City of Bellevue traffic video dataset; one intersection; 3 clips (107 s, 240 s, 240 s), 1280×720, 30 fps.</li>
+<li><b>Detector:</b> YOLOv8m with pre-trained <b>COCO</b> weights; 4 classes used: car, motorcycle, bus, truck.
+<b>No training</b>: COCO already contains these classes, so no labelled set or train/val/test split was needed.</li>
+<li><b>Pre-processing:</b> letterbox resize to 640 px long side (aspect ratio kept), padding, pixel values scaled to [0, 1].</li>
+<li><b>Control testing:</b> SUMO traffic simulator; design choices on validation seeds 0–9, final test once on seeds 200–219.</li>
+</ul>
+
+<h2>3. Method</h2>
+<div class="fig"><img src="fig1_pipeline.png" style="width:40%"><div class="cap">Fig. 1. Pipeline. The dashed box is the proposed part.</div></div>
+<ul>
+<li><b>Detection (YOLOv8m):</b> CNN backbone (convolution → feature maps) → PAN neck (multi-scale features) →
+anchor-free head → <b>NMS</b> removes duplicate boxes with IoU &gt; 0.7. Confidence ≥ 0.3.</li>
+<li><b>Tracking (ByteTrack):</b> matches boxes between frames by IoU so each vehicle keeps one ID.</li>
+<li><b>Position along the road:</b> the bottom-centre <b>r</b> of each box is projected on a hand-drawn queue axis
+(start <b>a</b>, unit direction <b>u</b>, length L):</li>
+</ul>
+<div class="eq">p = (<b>r</b> − <b>a</b>) · <b>u</b> / L &nbsp;&nbsp; ∈ [0, 1]</div>
+<ul>
+<li><b>Stopped test:</b> moved less than 0.2 × own box height in 1 s. Dividing by box height corrects for perspective
+(far cars look small and seem to move less).</li>
+<li><b>Queue tail X:</b> start at a stopped car at the stop line and follow stopped cars backwards while the gap is ≤ 2 car
+lengths; X = position of the last car in the chain. An isolated stopped car further back is ignored.</li>
+<li><b>Spillback risk:</b> S = clip<sub>[0,1]</sub>(X + Ẋ · 5 s), the tail predicted 5 s ahead.</li>
+</ul>
+<div class="fig"><img src="fig2_queue_tail.png" style="width:80%"><div class="cap">Fig. 2. Measuring the queue tail X on one approach.</div></div>
+
+<p><b>Enhancement (controller).</b> Following Mohajerpoor et al. (IEEE T-ITS, 2023), S is used as a <b>storage limit</b>:</p>
+<ul>
+<li><b>Which road gets green:</b></li>
+</ul>
+<div class="eq">score<sub>i</sub> = D<sub>i</sub> + λ ( 1/(α − S<sub>i</sub>) − 1/α ), &nbsp; λ = 1, α = 1.1</div>
+<ul>
+<li><b>How long:</b> after 20 s of green, end the green if a waiting road has S ≥ 0.85 and S higher than the active road.</li>
+</ul>
+
+<h2>4. Training / tuning</h2>
+<p>No network was trained. YOLOv8 was pre-trained on COCO (loss = BCE for class + CIoU + DFL for box) and used
+<b>frozen, inference only</b>. Only controller parameters (λ, β = 0.85, the 20 s guard) were chosen, on validation seeds,
+before the test was run.</p>
+
+<h2>5. Evaluation and results</h2>
+<p><b>Vision (on real video):</b> stability proxies, because no hand-labelled queue ends exist.</p>
+<table><tr><th>Metric (busy clip)</th><th>Initial version</th><th>Final method</th></tr>
+<tr><td>Spurious stop events per vehicle</td><td>4.28</td><td><b>0.76</b></td></tr>
+<tr><td>Frames where X jumps &gt; 0.3</td><td>up to 7.3%</td><td><b>≤ 1.1%</b></td></tr></table>
+
+<p><b>Control (SUMO, 20 seeds, paired 95% confidence intervals):</b> metrics are mean delay per vehicle and
+<b>blocked-entry time</b> (seconds the queue fills the road so new cars cannot enter).</p>
+<div class="fig"><img src="fig3_study1_vs_study2.png" style="width:58%"><div class="cap">Fig. 3. The same measurement used two ways.</div></div>
+<ul>
+<li><b>Study 1</b> (S as one more score term): delay changed by at most ±0.5 s, so <b>no effect</b>, because the longest queue
+is also the largest count.</li>
+<li><b>Study 2</b> (S as storage limit), near capacity (3000 veh/h): blocked-entry time <b>−20 to −26%</b> vs actuated
+control, delay not significantly changed. Versus the Raza-style base: <b>34–87 s less delay</b> in 9 of 10 conditions.</li>
+<li>On the junction with a short 60 m side road, the measured tail beat a count-based version of the same rule
+(−115 ± 81 s blocked-entry time).</li>
+</ul>
+
+<h2>6. Failure cases</h2>
+<ul>
+<li><b>Distant vehicles:</b> YOLO found only 4 of about 9 queued cars on the far approach, so X is underestimated there.</li>
+<li><b>Beyond capacity (3600 veh/h):</b> every road is nearly full, the rule cuts greens repeatedly, and delay rises by <b>81–91 s</b>.</li>
+<li>Footage is lightly loaded (stop-line strip full in ≤ 6% of frames), so control was tested in simulation.</li>
+</ul>
+
+<h2>7. Limitations and future work</h2>
+<ul>
+<li>Score X against hand-labelled queue ends (precision/recall of the tail).</li>
+<li>Fine-tune YOLO for small, distant vehicles; lighter YOLOv8n or quantisation for edge deployment.</li>
+<li>Relax the rule when all roads are full; test on a corridor of several junctions and in night/rain conditions.</li>
+</ul>
+
+<div class="box">
+<b>Numerical 1: first layer of YOLOv8m.</b> Input 1280×720 is letterboxed to 640×384×3.
+First conv: 48 filters, 3×3, stride 2, padding 1.<br>
+Output width = ⌊(640 + 2·1 − 3) / 2⌋ + 1 = <b>320</b>; height = ⌊(384 + 2 − 3) / 2⌋ + 1 = <b>192</b>
+→ feature map <b>320 × 192 × 48</b>.<br>
+Weights in this layer = 3 × 3 × 3 × 48 = <b>1,296</b>. Whole model: <b>25.9 million</b> parameters.
+</div>
+<div class="box">
+<b>Numerical 2: barrier term.</b> λ = 1, α = 1.1.<br>
+S = 0.5: 1/(1.1 − 0.5) − 1/1.1 = 1.667 − 0.909 = <b>0.76</b>.
+&nbsp; S = 1.0: 1/0.1 − 0.909 = <b>9.09</b>.<br>
+The penalty grows about 12 times as the queue reaches the end of the road, so a nearly full road gets green first.
+</div>
+
+<p><b>Conclusion:</b> the queue-tail measurement adds nothing when used as a score term, but used as a storage limit it reduces
+spillback near capacity without extra delay. It harms beyond capacity, and that negative result is reported.</p>
+
+<div class="tips"><b>Writing tips:</b> draw Fig. 1 (about 2 minutes) and add Fig. 2 if time allows. Write one numerical in a box.
+Underline the key numbers: 4.28 → 0.76, −20 to −26%, +81–91 s. If asked "why no training?": COCO already has the
+vehicle classes, and the contribution is what happens after detection.</div>
+</body></html>
